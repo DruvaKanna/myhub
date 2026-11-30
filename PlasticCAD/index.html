@@ -737,7 +737,7 @@ renderer.domElement.addEventListener('pointerdown',e=>{setRay(e);let hits=ray.in
 renderer.domElement.addEventListener('pointermove',e=>{if(!drag)return;setRay(e);if(!ray.ray.intersectPlane(plane,hit))return;if(mode==='move'){drag.position.set(hit.x+offset.x,drag.position.y,hit.z+offset.z);$('px').value=drag.position.x;$('pz').value=drag.position.z}else if(mode==='rotate'){drag.rotation.y+=.015}else if(mode==='scale'){let s=Math.max(.2,drag.scale.x+(e.movementX-e.movementY)*.005);drag.scale.setScalar(s);$('sx').value=$('sy').value=$('sz').value=s}updateLabels();syncExactInspector();updateDimensions()});
 function end(){drag=null;controls.enabled=true}renderer.domElement.addEventListener('pointerup',end);renderer.domElement.addEventListener('pointerleave',end);
 function resize(){let w=host.clientWidth,h=host.clientHeight;if(!w||!h)return;camera.aspect=w/h;camera.updateProjectionMatrix();renderer.setSize(w,h)}const viewportObserver=new ResizeObserver(resize);viewportObserver.observe($('view'));viewportObserver.observe($('exactView'));resize();
-try{let old=JSON.parse(localStorage.getItem('simuworld-kids-cad'));if(old){restore(old.objects||old);if(old.drawings)restoreDrawings(old.drawings);if(old.description!==undefined)$('aiDescription').value=old.description}}catch(e){}activateStudio('kid');
+try{let old=JSON.parse(localStorage.getItem('simuworld-kids-cad'));if(old){restore(old.objects||old);if(old.drawings)restoreDrawings(old.drawings);if(old.description!==undefined)$('aiDescription').value=old.description}}catch(e){}activateStudio('exact');
 function animate(){requestAnimationFrame(animate);controls.update();if(spinning)objects.forEach(o=>{o.rotation.y+=.012});renderer.render(scene,camera)}animate();
 
 function createProjectData(){
