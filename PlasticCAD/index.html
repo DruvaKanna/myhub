@@ -87,8 +87,15 @@
 .eng-audit-summary{margin:14px 0;padding:14px;border-radius:10px;background:#13243a;border:1px solid #49698b;color:#e0edfa;line-height:1.6}.eng-audit-list{padding-left:22px;color:#bed0e4;font-size:12px;line-height:1.8}
 @media(max-width:1050px){.eng-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.eng-cards{grid-template-columns:1fr}.eng-calculator-grid{grid-template-columns:1fr 1fr}.eng-material-detail{grid-template-columns:1fr 1fr}}
 @media(max-width:760px){.engineering-workspace{height:auto;min-height:0;display:block}.engineering-shell{display:flex;flex-direction:column;height:auto}.engineering-sidebar{overflow:visible}.engineering-main{overflow:visible}.eng-status-list div{grid-template-columns:1fr;gap:4px}.eng-calculator-grid{grid-template-columns:1fr}.eng-material-detail{grid-template-columns:1fr 1fr}}
+</style><style id="plasticcad-exact-only">
+/* PlasticCAD first-stage copy: show the original Exact CAD Studio only. */
+#cadMode,#aiMode,#engMode,
+#cadWorkspace,#aiWorkspace,#engineeringWorkspace,
+#transferKid,#sendToKid { display:none !important; }
+#exactWorkspace { display:grid !important; }
+#exactWorkspace #transferKid { display:none !important; }
 </style></head><body>
-<header class="top"><div class="brand"><div class="mark">◇</div><div>SimuWorld<small>PLASTIC-ONLY CAD · DESIGN · ENGINEERING</small></div></div><div class="actions studio-switch"><button id="exactMode">📐 Exact CAD Studio</button><button id="aiMode">✏ AI 2D → 3D Studio</button><button id="engMode">🧪 Engineering Hub</button></div><div class="actions"><button id="save">Save project</button><button id="open">Open project</button><button id="undo">↶ Undo</button><button id="redo">↷ Redo</button><button class="primary" id="print">Optional 3D print preparation</button><input id="file" type="file" accept=".json,application/json" hidden></div></header>
+<header class="top"><div class="brand"><div class="mark">◇</div><div>SimuWorld<small>PLASTIC-ONLY CAD · DESIGN · ENGINEERING</small></div></div><div class="actions studio-switch"><button id="cadMode" class="active">🧩 Kid CAD Studio</button><button id="exactMode">📐 Exact CAD Studio</button><button id="aiMode">✏ AI 2D → 3D Studio</button><button id="engMode">🧪 Engineering Hub</button></div><div class="actions"><button id="save">Save project</button><button id="open">Open project</button><button id="undo">↶ Undo</button><button id="redo">↷ Redo</button><button class="primary" id="print">Optional 3D print preparation</button><input id="file" type="file" accept=".json,application/json" hidden></div></header>
 <div class="layout workspace active" id="cadWorkspace"><aside class="panel left"><div class="section">CREATE SOMETHING AWESOME</div><div class="intro">Pick a shape or machine part, then customize it. Start simple and build up to a whole invention.</div><div class="section">BASIC SHAPES</div><div class="toolgrid" id="shapes"></div><div class="divider"></div><div class="section">MECHANICAL PARTS</div><div class="toolgrid" id="mechanical"></div><div class="divider"></div><div class="section">BUILDING TOOLS</div><div class="toolgrid"><button class="tool" id="duplicate"><span class="emoji">▣</span>Duplicate<small>Make another copy</small></button><button class="tool" id="delete"><span class="emoji">🗑️</span>Delete<small>Remove selection</small></button><button class="tool" id="group"><span class="emoji">🧩</span>Group<small>Join selected parts</small></button><button class="tool" id="ungroup"><span class="emoji">✂️</span>Ungroup<small>Separate group</small></button></div><p class="note">Tip: Click a part to select it. Drag in empty space to orbit the camera; scroll to zoom.</p></aside>
 <main class="center"><div class="panel bar"><button id="move" class="primary">✥ Move</button><button id="rotate">⟳ Rotate</button><button id="scale">⤢ Resize</button><button id="home">◎ Home view</button><button id="grid">Grid: On</button><button id="measure">📏 Measure</button><button id="simulate" class="good">▶ Spin test</button><button id="transferExact">⇄ Transfer to Exact CAD Studio</button></div><div class="view" id="view"><div class="overlay">3D DESIGN SPACE <span class="badge" id="modeBadge">SELECT</span></div><div class="tip">Click an object to select · Drag selected object to move · Right-drag to orbit · Scroll to zoom</div></div><div class="panel status" id="status">Ready to create · 0 parts in your project</div></main>
 <aside class="panel right"><div class="section">DESIGN INSPECTOR</div><h3 id="selectedName">Nothing selected yet</h3><div id="selectedType" class="note">Choose a shape or mechanical part to begin.</div><div class="divider"></div><div class="section">POSITION</div><div class="xyz"><label>X<input id="px" type="number" step=".1" value="0"></label><label>Y<input id="py" type="number" step=".1" value="0"></label><label>Z<input id="pz" type="number" step=".1" value="0"></label></div><div class="section" style="margin-top:18px">SIZE</div><div class="field"><label>Width <span id="sxv">2.0</span></label><input id="sx" type="range" min=".2" max="8" step=".1" value="2"></div><div class="field"><label>Height <span id="syv">2.0</span></label><input id="sy" type="range" min=".2" max="8" step=".1" value="2"></div><div class="field"><label>Depth <span id="szv">2.0</span></label><input id="sz" type="range" min=".2" max="8" step=".1" value="2"></div><div class="section">ROTATION</div><div class="field"><label>Turn around Y <span id="ryv">0°</span></label><input id="ry" type="range" min="0" max="360" step="1" value="0"></div><div class="field"><label>Color</label><input id="color" type="color" value="#4da8ff" style="width:100%;height:38px;background:#101c30;border:1px solid #4b6687;border-radius:8px;padding:4px"><label class="note" for="plasticMaterial">Physical material · PLASTIC ONLY</label><select id="plasticMaterial"></select></div><div class="section">PROJECT MODEL TREE</div><div class="tree-list" id="kidObjectTree"><div class="tree-empty">Your parts will appear here.</div></div><div class="divider"></div><div class="section">REAL-WORLD DIMENSIONS</div>
@@ -144,9 +151,9 @@
   <div class="result-list"><button id="newDrawing">＋ Start a new drawing</button></div>
   <div class="ai-card hidden" id="aiTransferActions">
     <h3>Choose where to continue</h3>
-    <p>Your 3D draft is ready. Continue in Exact CAD Studio.</p>
+    <p>Your 3D draft is ready. Choose one studio; the other remains available whenever you want.</p>
     <div class="result-list">
-      
+      <button class="primary" id="sendToKid">Transfer to Kid CAD Studio</button>
       <button class="good" id="sendToExact">Transfer to Exact CAD Studio</button>
     </div>
   </div>
@@ -157,7 +164,7 @@
 <section class="layout workspace exact-layout" id="exactWorkspace">
   <aside class="panel left">
     <div class="section">EXACT CAD STUDIO</div>
-    <div class="intro">A precision-focused workspace for detailed dimensions, accurate placement and mechanical part design.</div>
+    <div class="intro">A precision-focused workspace for detailed dimensions, accurate placement and mechanical part design. Your project is shared with Kid CAD Studio.</div>
     <div class="section">PRECISION PART LIBRARY</div>
     <div class="toolgrid" id="exactParts"></div>
     <div class="divider"></div>
@@ -193,7 +200,7 @@
       <button id="exactHome">◎ Home view</button>
       <button id="exactGrid">Grid: On</button>
       <button id="exactMeasure">📏 Measure</button>
-      
+      <button id="transferKid">⇄ Transfer to Kid CAD Studio</button>
     </div>
     <div class="view" id="exactView"><div class="overlay">EXACT CAD · PRECISION DESIGN <span class="badge" id="exactModeBadge">SELECT</span></div><div class="tip">Select parts · Use numeric dimensions at right · Right-drag to orbit · Scroll to zoom</div></div>
     <div class="panel status" id="exactStatus">Exact CAD ready · Shared SimuWorld project</div>
@@ -574,7 +581,7 @@ function transformFourViews(){
  if(!draftGrid&&!analyzeFourViews())return;
  pendingAiModel=createAiModel(draftGrid,selectedStyle,draftDims);
  $('aiTransferActions').classList.remove('hidden');
- $('aiStatus').textContent='3D draft prepared · Continue in Exact CAD Studio.';
+ $('aiStatus').textContent='3D draft prepared · Choose Kid CAD Studio or Exact CAD Studio to continue.';
 }
 $('analyzeViews').onclick=analyzeFourViews;
 $('transform3d').onclick=transformFourViews;
@@ -582,16 +589,16 @@ function activateStudio(name){
  const ids={kid:'cadWorkspace',exact:'exactWorkspace',ai:'aiWorkspace',engineering:'engineeringWorkspace'};
  Object.values(ids).forEach(id=>$(id).classList.remove('active'));
  $(ids[name]).classList.add('active');
- $('exactMode').classList.toggle('active',name==='exact');$('aiMode').classList.toggle('active',name==='ai');$('engMode').classList.toggle('active',name==='engineering');
+ $('cadMode').classList.toggle('active',name==='kid');$('exactMode').classList.toggle('active',name==='exact');$('aiMode').classList.toggle('active',name==='ai');$('engMode').classList.toggle('active',name==='engineering');
  if(name==='kid'||name==='exact'){host=$(name==='kid'?'view':'exactView');host.appendChild(renderer.domElement);if(name==='exact')$('exactModeBadge').textContent=mode.toUpperCase();requestAnimationFrame(()=>{resize();controls.update();syncExactInspector()})}
 }
 function transferAiModel(destination){
  if(!pendingAiModel){$('aiStatus').textContent='Create a 3D draft before choosing a destination.';return}
- remember();scene.add(pendingAiModel);objects.push(pendingAiModel);select(pendingAiModel);pendingAiModel=null;$('aiTransferActions').classList.add('hidden');activateStudio('exact');say('Your AI-created model was transferred to Exact CAD Studio');
+ remember();scene.add(pendingAiModel);objects.push(pendingAiModel);select(pendingAiModel);pendingAiModel=null;$('aiTransferActions').classList.add('hidden');activateStudio(destination);say('Your AI-created model was transferred to '+(destination==='kid'?'Kid CAD Studio':'Exact CAD Studio'));
 }
-$('exactMode').onclick=()=>activateStudio('exact');$('aiMode').onclick=()=>activateStudio('ai');
-$('transferExact').onclick=()=>activateStudio('exact');
-$('sendToExact').onclick=()=>transferAiModel('exact');
+$('cadMode').onclick=()=>activateStudio('kid');$('exactMode').onclick=()=>activateStudio('exact');$('aiMode').onclick=()=>activateStudio('ai');
+$('transferExact').onclick=()=>activateStudio('exact');$('transferKid').onclick=()=>activateStudio('kid');
+$('sendToKid').onclick=()=>transferAiModel('kid');$('sendToExact').onclick=()=>transferAiModel('exact');
 $('unitSystem').onchange=updateDimensions;
 $('downloadDrawing').onclick=()=>{
  const out=document.createElement('canvas');out.width=1000;out.height=740;const c=out.getContext('2d');c.fillStyle='#fff';c.fillRect(0,0,out.width,out.height);
@@ -730,7 +737,7 @@ renderer.domElement.addEventListener('pointerdown',e=>{setRay(e);let hits=ray.in
 renderer.domElement.addEventListener('pointermove',e=>{if(!drag)return;setRay(e);if(!ray.ray.intersectPlane(plane,hit))return;if(mode==='move'){drag.position.set(hit.x+offset.x,drag.position.y,hit.z+offset.z);$('px').value=drag.position.x;$('pz').value=drag.position.z}else if(mode==='rotate'){drag.rotation.y+=.015}else if(mode==='scale'){let s=Math.max(.2,drag.scale.x+(e.movementX-e.movementY)*.005);drag.scale.setScalar(s);$('sx').value=$('sy').value=$('sz').value=s}updateLabels();syncExactInspector();updateDimensions()});
 function end(){drag=null;controls.enabled=true}renderer.domElement.addEventListener('pointerup',end);renderer.domElement.addEventListener('pointerleave',end);
 function resize(){let w=host.clientWidth,h=host.clientHeight;if(!w||!h)return;camera.aspect=w/h;camera.updateProjectionMatrix();renderer.setSize(w,h)}const viewportObserver=new ResizeObserver(resize);viewportObserver.observe($('view'));viewportObserver.observe($('exactView'));resize();
-try{let old=JSON.parse(localStorage.getItem('simuworld-kids-cad'));if(old){restore(old.objects||old);if(old.drawings)restoreDrawings(old.drawings);if(old.description!==undefined)$('aiDescription').value=old.description}}catch(e){}activateStudio('exact');
+try{let old=JSON.parse(localStorage.getItem('simuworld-kids-cad'));if(old){restore(old.objects||old);if(old.drawings)restoreDrawings(old.drawings);if(old.description!==undefined)$('aiDescription').value=old.description}}catch(e){}activateStudio('kid');
 function animate(){requestAnimationFrame(animate);controls.update();if(spinning)objects.forEach(o=>{o.rotation.y+=.012});renderer.render(scene,camera)}animate();
 
 function createProjectData(){
