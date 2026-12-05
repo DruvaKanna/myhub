@@ -1,7 +1,7 @@
 (() => {
 "use strict";
 const $=s=>document.querySelector(s);
-const state={authMode:"login",user:null,code:"",chats:[],activeUser:null,messages:[],socket:null,selectedFiles:[],toastTimer:null,game:null,gameBusy:false,recorder:null,recordStream:null,voiceChunks:[],voiceBlob:null,voiceUrl:null,call:null,peerConnection:null,localStream:null,pendingIce:[],callConfig:null};
+const state={authMode:"login",user:null,code:"",chats:[],activeUser:null,messages:[],socket:null,selectedFiles:[],toastTimer:null,game:null,gameBusy:false,recorder:null,recordStream:null,voiceChunks:[],voiceBlob:null,voiceUrl:null,discardRecording:false,call:null,peerConnection:null,localStream:null,pendingIce:[],callConfig:null};
 async function api(url,options){
   const opts=Object.assign({credentials:"same-origin"},options||{});opts.headers=Object.assign({},opts.headers||{});
   if(opts.body&&!(opts.body instanceof FormData)&&typeof opts.body!=="string"){opts.headers["Content-Type"]="application/json";opts.body=JSON.stringify(opts.body);}
@@ -108,7 +108,7 @@ function renderChats(){
   });
 }
 async function selectChat(person){
-  clearVoicePreview();
+  if(state.recorder&&state.recorder.state==="recording"){state.discardRecording=true;state.recorder.stop();}stopRecordingTracks();clearVoicePreview();
   state.activeUser=person;$("#empty-state").classList.add("hidden");$("#chat-view").classList.remove("hidden");
   $("#active-name").textContent=person.display_name||person.username;$("#active-code").textContent=person.connection_code||"";$("#active-avatar").textContent=initials(person.display_name||person.username);$("#topbar-title").textContent=person.display_name||person.username;
   renderChats();await loadMessages();closeMobileSidebar();$("#message-input").focus();
@@ -174,7 +174,7 @@ function chooseFiles(fileList){
 async function toggleVoiceRecording(){
   if(state.recorder&&state.recorder.state==="recording"){state.recorder.stop();$("#voice-record").textContent="Preparing voicemail…";$("#voice-record").disabled=true;return;}
   if(!navigator.mediaDevices?.getUserMedia||typeof MediaRecorder==="undefined"){toast("Voice recording is not supported in this browser. Try a current version of Chrome or Edge.");return;}
-  try{state.recordStream=await navigator.mediaDevices.getUserMedia({audio:true});state.voiceChunks=[];const types=["audio/webm;codecs=opus","audio/webm","audio/mp4","audio/ogg"];const mime=types.find(type=>MediaRecorder.isTypeSupported(type));state.recorder=new MediaRecorder(state.recordStream,mime?{mimeType:mime}:undefined);state.recorder.ondataavailable=event=>{if(event.data&&event.data.size)state.voiceChunks.push(event.data);};state.recorder.onerror=()=>{stopRecordingTracks();toast("The recording could not be completed.");};state.recorder.onstop=()=>{const type=state.recorder.mimeType||"audio/webm";state.voiceBlob=new Blob(state.voiceChunks,{type});stopRecordingTracks();$("#voice-record").disabled=false;$("#voice-record").textContent="● Record voicemail";if(!state.voiceBlob.size){toast("The recording was empty.");return;}if(state.voiceUrl)URL.revokeObjectURL(state.voiceUrl);state.voiceUrl=URL.createObjectURL(state.voiceBlob);$("#voice-preview-audio").src=state.voiceUrl;$("#voice-preview").classList.remove("hidden");};state.recorder.start();$("#voice-record").textContent="■ Stop recording";toast("Recording voicemail. Select Stop recording when finished.");}
+  try{state.recordStream=await navigator.mediaDevices.getUserMedia({audio:true});state.voiceChunks=[];const types=["audio/webm;codecs=opus","audio/webm","audio/mp4","audio/ogg"];const mime=types.find(type=>MediaRecorder.isTypeSupported(type));state.recorder=new MediaRecorder(state.recordStream,mime?{mimeType:mime}:undefined);state.recorder.ondataavailable=event=>{if(event.data&&event.data.size)state.voiceChunks.push(event.data);};state.recorder.onerror=()=>{stopRecordingTracks();toast("The recording could not be completed.");};state.recorder.onstop=()=>{if(state.discardRecording){state.discardRecording=false;state.voiceChunks=[];$("#voice-record").disabled=false;$("#voice-record").textContent="● Record voicemail";return;}const type=state.recorder.mimeType||"audio/webm";state.voiceBlob=new Blob(state.voiceChunks,{type});stopRecordingTracks();$("#voice-record").disabled=false;$("#voice-record").textContent="● Record voicemail";if(!state.voiceBlob.size){toast("The recording was empty.");return;}if(state.voiceUrl)URL.revokeObjectURL(state.voiceUrl);state.voiceUrl=URL.createObjectURL(state.voiceBlob);$("#voice-preview-audio").src=state.voiceUrl;$("#voice-preview").classList.remove("hidden");};state.recorder.start();$("#voice-record").textContent="■ Stop recording";toast("Recording voicemail. Select Stop recording when finished.");}
   catch(error){stopRecordingTracks();toast(error.name==="NotAllowedError"?"Allow microphone access to record a voicemail.":"Could not access the microphone.");}
 }
 function stopRecordingTracks(){if(state.recordStream){state.recordStream.getTracks().forEach(track=>track.stop());state.recordStream=null;}}
@@ -207,6 +207,7 @@ async function refreshMe(){const result=await api("/api/me");state.user=result.u
 function setupSocket(){
   if(state.socket)state.socket.disconnect();if(typeof window.io!=="function")return;
   state.socket=window.io();
+  state.socket.on("disconnect",()=>{if(state.call)cleanupCall();});
   state.socket.on("new-message",message=>{
     const other=message.sender_id===state.user.id?message.recipient_id:message.sender_id;
     if(state.activeUser&&state.activeUser.id===other)addMessageToDom(message,true);
@@ -215,7 +216,7 @@ function setupSocket(){
   state.socket.on("connections-updated",()=>{refreshMe().catch(()=>{});loadConnections().catch(()=>{});loadChats().catch(()=>{});});
   state.socket.on("game-updated",()=>{if(state.activeUser&& !$("#game-modal").classList.contains("hidden"))loadGame();});
   state.socket.on("call:incoming",data=>{if(state.call)return;state.call={role:"callee",callId:data.callId,peerId:data.from,peerName:data.username||"Contact"};$("#call-title").textContent="Incoming call from "+state.call.peerName;callStatus("They would like to start a video call.");$("#incoming-call-actions").classList.remove("hidden");$("#active-call-actions").classList.add("hidden");showCallModal();});
-  state.socket.on("call:accepted",onCallAccepted);state.socket.on("call:declined",data=>{if(state.call&&state.call.callId===data.callId){toast("The call was declined.");cleanupCall();}});state.socket.on("call:signal",onCallSignal);state.socket.on("call:ended",data=>{if(state.call&&state.call.callId===data.callId){toast(data.reason||"The call ended.");cleanupCall();}});
+  state.socket.on("call:accepted",onCallAccepted);state.socket.on("call:missed",data=>{if(state.call&&state.call.callId===data.callId){toast("The call was not answered.");cleanupCall();}});state.socket.on("call:declined",data=>{if(state.call&&state.call.callId===data.callId){toast("The call was declined.");cleanupCall();}});state.socket.on("call:signal",onCallSignal);state.socket.on("call:ended",data=>{if(state.call&&state.call.callId===data.callId){toast(data.reason||"The call ended.");cleanupCall();}});
 }
 
 async function openGames(){

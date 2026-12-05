@@ -389,7 +389,7 @@ io.use((socket,next)=>{
 const activeCalls=new Map();
 function reqUserName(id){return db.prepare("SELECT username FROM users WHERE id=?").get(id)?.username||"Contact";}
 function callForUser(userId){for(const call of activeCalls.values())if(call.caller===userId||call.callee===userId)return call;return null;}
-function terminateCallsForPair(a,b){for(const call of activeCalls.values())if((call.caller===a&&call.callee===b)||(call.caller===b&&call.callee===a)){activeCalls.delete(call.id);io.to("user:"+call.caller).emit("call:ended",{callId:call.id,reason:"The connection is no longer available."});io.to("user:"+call.callee).emit("call:ended",{callId:call.id,reason:"The connection is no longer available."});}}
+function terminateCallsForPair(a,b){for(const call of activeCalls.values())if((call.caller===a&&call.callee===b)||(call.caller===b&&call.callee===a)){clearTimeout(call.timer);activeCalls.delete(call.id);io.to("user:"+call.caller).emit("call:ended",{callId:call.id,reason:"The connection is no longer available."});io.to("user:"+call.callee).emit("call:ended",{callId:call.id,reason:"The connection is no longer available."});}}
 io.on("connection",socket=>{
   socket.join("user:"+socket.userId);
   socket.on("call:invite",(data,ack)=>{
@@ -398,14 +398,14 @@ io.on("connection",socket=>{
     if(!Number.isSafeInteger(target)||target===socket.userId||!canChat(socket.userId,target))return ack&&ack({ok:false,error:"Video calls are only available between confirmed contacts."});
     if(!io.sockets.adapter.rooms.get("user:"+target)?.size)return ack&&ack({ok:false,error:"This person is offline and cannot receive a live video call."});
     if(callForUser(socket.userId)||callForUser(target))return ack&&ack({ok:false,error:"One of you is already in a call."});
-    const call={id:crypto.randomUUID(),caller:socket.userId,callee:target,accepted:false,createdAt:Date.now()};activeCalls.set(call.id,call);
+    const call={id:crypto.randomUUID(),caller:socket.userId,callee:target,accepted:false,createdAt:Date.now()};activeCalls.set(call.id,call);call.timer=setTimeout(()=>{if(activeCalls.get(call.id)===call){activeCalls.delete(call.id);io.to("user:"+call.caller).emit("call:missed",{callId:call.id});io.to("user:"+call.callee).emit("call:missed",{callId:call.id});}},45000);
     io.to("user:"+target).emit("call:incoming",{callId:call.id,from:socket.userId,username:reqUserName(socket.userId)});
     if(ack)ack({ok:true,callId:call.id});
   });
-  socket.on("call:accept",(data,ack)=>{const call=activeCalls.get(String(data&&data.callId||""));if(!call||call.callee!==socket.userId||call.accepted)return ack&&ack({ok:false,error:"This call invitation is no longer available."});call.accepted=true;io.to("user:"+call.caller).emit("call:accepted",{callId:call.id});if(ack)ack({ok:true});});
-  socket.on("call:decline",data=>{const call=activeCalls.get(String(data&&data.callId||""));if(!call||call.callee!==socket.userId)return;activeCalls.delete(call.id);io.to("user:"+call.caller).emit("call:declined",{callId:call.id});});
+  socket.on("call:accept",(data,ack)=>{const call=activeCalls.get(String(data&&data.callId||""));if(!call||call.callee!==socket.userId||call.accepted)return ack&&ack({ok:false,error:"This call invitation is no longer available."});call.accepted=true;clearTimeout(call.timer);io.to("user:"+call.caller).emit("call:accepted",{callId:call.id});if(ack)ack({ok:true});});
+  socket.on("call:decline",data=>{const call=activeCalls.get(String(data&&data.callId||""));if(!call||call.callee!==socket.userId)return;clearTimeout(call.timer);activeCalls.delete(call.id);io.to("user:"+call.caller).emit("call:declined",{callId:call.id});});
   socket.on("call:signal",data=>{const call=activeCalls.get(String(data&&data.callId||""));if(!call||!call.accepted||(call.caller!==socket.userId&&call.callee!==socket.userId))return;const type=String(data.type||"");if(!["offer","answer","ice"].includes(type))return;let encoded;try{encoded=JSON.stringify(data.payload);}catch{return;}if(!encoded||encoded.length>24000)return;const other=call.caller===socket.userId?call.callee:call.caller;if(!canChat(socket.userId,other)){activeCalls.delete(call.id);io.to("user:"+other).emit("call:ended",{callId:call.id});return;}io.to("user:"+other).emit("call:signal",{callId:call.id,from:socket.userId,type,payload:data.payload});});
-  socket.on("call:end",data=>{const call=activeCalls.get(String(data&&data.callId||""));if(!call||(call.caller!==socket.userId&&call.callee!==socket.userId))return;activeCalls.delete(call.id);const other=call.caller===socket.userId?call.callee:call.caller;io.to("user:"+other).emit("call:ended",{callId:call.id});});
-  socket.on("disconnect",()=>{for(const call of activeCalls.values())if(call.caller===socket.userId||call.callee===socket.userId){activeCalls.delete(call.id);const other=call.caller===socket.userId?call.callee:call.caller;io.to("user:"+other).emit("call:ended",{callId:call.id,reason:"The other person disconnected."});}});
+  socket.on("call:end",data=>{const call=activeCalls.get(String(data&&data.callId||""));if(!call||(call.caller!==socket.userId&&call.callee!==socket.userId))return;clearTimeout(call.timer);activeCalls.delete(call.id);const other=call.caller===socket.userId?call.callee:call.caller;io.to("user:"+other).emit("call:ended",{callId:call.id});});
+  socket.on("disconnect",()=>{for(const call of activeCalls.values())if(call.caller===socket.userId||call.callee===socket.userId){clearTimeout(call.timer);activeCalls.delete(call.id);const other=call.caller===socket.userId?call.callee:call.caller;io.to("user:"+other).emit("call:ended",{callId:call.id,reason:"The other person disconnected."});}});
 });
 server.listen(PORT,()=>console.log("Chat Chat is running on port "+PORT));
