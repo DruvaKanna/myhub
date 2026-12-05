@@ -47,7 +47,7 @@ app.disable("x-powered-by");
 app.set("trust proxy",1);
 app.use(helmet({contentSecurityPolicy:{directives:{
   defaultSrc:["'self'"],baseUri:["'self'"],connectSrc:["'self'","ws:","wss:"],fontSrc:["'self'","data:"],
-  formAction:["'self'"],frameAncestors:["'none'"],imgSrc:["'self'","data:"],objectSrc:["'none'"],
+  formAction:["'self'"],frameAncestors:["'none'"],imgSrc:["'self'","data:"],mediaSrc:["'self'","blob:"],objectSrc:["'none'"],
   scriptSrc:["'self'"],styleSrc:["'self'"]
 }}}));
 app.use(express.json({limit:"100kb"}));
@@ -124,7 +124,8 @@ const allowed={
   ".xls":["application/vnd.ms-excel","application/octet-stream"],
   ".xlsx":["application/vnd.openxmlformats-officedocument.spreadsheetml.sheet","application/octet-stream"],
   ".ppt":["application/vnd.ms-powerpoint","application/octet-stream"],
-  ".pptx":["application/vnd.openxmlformats-officedocument.presentationml.presentation","application/octet-stream"]
+  ".pptx":["application/vnd.openxmlformats-officedocument.presentationml.presentation","application/octet-stream"],
+  ".webm":["audio/webm","audio/webm;codecs=opus"],".m4a":["audio/mp4","audio/x-m4a"],".mp4":["audio/mp4"],".ogg":["audio/ogg","audio/opus"],".wav":["audio/wav","audio/x-wav"],".mp3":["audio/mpeg"]
 };
 const upload=multer({
   storage:multer.diskStorage({destination:(_r,_f,cb)=>cb(null,UPLOAD_DIR),filename:(_r,_f,cb)=>cb(null,crypto.randomUUID())}),
@@ -275,6 +276,20 @@ app.post("/api/chats/:userId/files",requireAuth,chatGuard,actionLimiter,(req,res
     }catch(err){next(err);}
   });
 });
+app.get("/api/files/:fileId/stream",requireAuth,(req,res)=>{
+  const file=db.prepare("SELECT f.stored_name,f.original_name,f.mime_type,m.sender_id,m.recipient_id FROM files f JOIN messages m ON m.id=f.message_id WHERE f.id=?").get(Number(req.params.fileId));
+  const other=file?(file.sender_id===req.user.id?file.recipient_id:file.sender_id):null;
+  if(!file||!file.mime_type.startsWith("audio/")||!canChat(req.user.id,other))return res.status(404).json({error:"Audio not found."});
+  const target=path.join(UPLOAD_DIR,file.stored_name);
+  if(!fs.existsSync(target))return res.status(404).json({error:"This audio is no longer available."});
+  res.setHeader("Content-Type",file.mime_type);res.setHeader("Content-Disposition","inline");res.setHeader("Cache-Control","private, no-store");res.setHeader("X-Content-Type-Options","nosniff");res.sendFile(target);
+});
+app.get("/api/call-config",requireAuth,(_req,res)=>{
+  const iceServers=[{urls:"stun:stun.l.google.com:19302"}];
+  const urls=String(process.env.TURN_URLS||"").split(",").map(x=>x.trim()).filter(Boolean);
+  if(urls.length&&process.env.TURN_USERNAME&&process.env.TURN_CREDENTIAL)iceServers.push({urls,username:process.env.TURN_USERNAME,credential:process.env.TURN_CREDENTIAL});
+  res.setHeader("Cache-Control","no-store");res.json({iceServers,turnConfigured:iceServers.length>1});
+});
 app.get("/api/files/:fileId/download",requireAuth,(req,res)=>{
   const file=db.prepare("SELECT f.stored_name,f.original_name,m.sender_id,m.recipient_id FROM files f JOIN messages m ON m.id=f.message_id WHERE f.id=?").get(Number(req.params.fileId));
   const other=file?(file.sender_id===req.user.id?file.recipient_id:file.sender_id):null;
@@ -370,5 +385,24 @@ io.use((socket,next)=>{
     socket.userId=id;next();
   }catch{next(new Error("Unauthorized"));}
 });
-io.on("connection",socket=>socket.join("user:"+socket.userId));
+const activeCalls=new Map();
+function reqUserName(id){return db.prepare("SELECT username FROM users WHERE id=?").get(id)?.username||"Contact";}
+function callForUser(userId){for(const call of activeCalls.values())if(call.caller===userId||call.callee===userId)return call;return null;}
+io.on("connection",socket=>{
+  socket.join("user:"+socket.userId);
+  socket.on("call:invite",(data,ack)=>{
+    const target=Number(data&&data.to);
+    if(!Number.isSafeInteger(target)||target===socket.userId||!canChat(socket.userId,target))return ack&&ack({ok:false,error:"Video calls are only available between confirmed contacts."});
+    if(!io.sockets.adapter.rooms.get("user:"+target)?.size)return ack&&ack({ok:false,error:"This person is offline and cannot receive a live video call."});
+    if(callForUser(socket.userId)||callForUser(target))return ack&&ack({ok:false,error:"One of you is already in a call."});
+    const call={id:crypto.randomUUID(),caller:socket.userId,callee:target,accepted:false,createdAt:Date.now()};activeCalls.set(call.id,call);
+    io.to("user:"+target).emit("call:incoming",{callId:call.id,from:socket.userId,username:reqUserName(socket.userId)});
+    if(ack)ack({ok:true,callId:call.id});
+  });
+  socket.on("call:accept",(data,ack)=>{const call=activeCalls.get(String(data&&data.callId||""));if(!call||call.callee!==socket.userId||call.accepted)return ack&&ack({ok:false,error:"This call invitation is no longer available."});call.accepted=true;io.to("user:"+call.caller).emit("call:accepted",{callId:call.id});if(ack)ack({ok:true});});
+  socket.on("call:decline",data=>{const call=activeCalls.get(String(data&&data.callId||""));if(!call||call.callee!==socket.userId)return;activeCalls.delete(call.id);io.to("user:"+call.caller).emit("call:declined",{callId:call.id});});
+  socket.on("call:signal",data=>{const call=activeCalls.get(String(data&&data.callId||""));if(!call||!call.accepted||(call.caller!==socket.userId&&call.callee!==socket.userId))return;const type=String(data.type||"");if(!["offer","answer","ice"].includes(type))return;let encoded;try{encoded=JSON.stringify(data.payload);}catch{return;}if(!encoded||encoded.length>24000)return;const other=call.caller===socket.userId?call.callee:call.caller;if(!canChat(socket.userId,other)){activeCalls.delete(call.id);io.to("user:"+other).emit("call:ended",{callId:call.id});return;}io.to("user:"+other).emit("call:signal",{callId:call.id,from:socket.userId,type,payload:data.payload});});
+  socket.on("call:end",data=>{const call=activeCalls.get(String(data&&data.callId||""));if(!call||(call.caller!==socket.userId&&call.callee!==socket.userId))return;activeCalls.delete(call.id);const other=call.caller===socket.userId?call.callee:call.caller;io.to("user:"+other).emit("call:ended",{callId:call.id});});
+  socket.on("disconnect",()=>{for(const call of activeCalls.values())if(call.caller===socket.userId||call.callee===socket.userId){activeCalls.delete(call.id);const other=call.caller===socket.userId?call.callee:call.caller;io.to("user:"+other).emit("call:ended",{callId:call.id,reason:"The other person disconnected."});}});
+});
 server.listen(PORT,()=>console.log("Chat Chat is running on port "+PORT));
