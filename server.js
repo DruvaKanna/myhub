@@ -303,6 +303,7 @@ app.post("/api/users/:userId/block",requireAuth,(req,res)=>{
   const other=Number(req.params.userId);
   if(!Number.isSafeInteger(other)||other===req.user.id||!db.prepare("SELECT id FROM users WHERE id=?").get(other))return res.status(404).json({error:"User not found."});
   db.prepare("INSERT OR IGNORE INTO blocks(blocker_id,blocked_id,created_at) VALUES(?,?,?)").run(req.user.id,other,Date.now());
+  terminateCallsForPair(req.user.id,other);
   emitConnectionUpdate(req.user.id,other);res.json({ok:true,message:"This person is blocked. The chat is no longer available."});
 });
 app.post("/api/users/:userId/report",requireAuth,(req,res)=>{
@@ -388,9 +389,11 @@ io.use((socket,next)=>{
 const activeCalls=new Map();
 function reqUserName(id){return db.prepare("SELECT username FROM users WHERE id=?").get(id)?.username||"Contact";}
 function callForUser(userId){for(const call of activeCalls.values())if(call.caller===userId||call.callee===userId)return call;return null;}
+function terminateCallsForPair(a,b){for(const call of activeCalls.values())if((call.caller===a&&call.callee===b)||(call.caller===b&&call.callee===a)){activeCalls.delete(call.id);io.to("user:"+call.caller).emit("call:ended",{callId:call.id,reason:"The connection is no longer available."});io.to("user:"+call.callee).emit("call:ended",{callId:call.id,reason:"The connection is no longer available."});}}
 io.on("connection",socket=>{
   socket.join("user:"+socket.userId);
   socket.on("call:invite",(data,ack)=>{
+    const now=Date.now();if(socket.data.lastCallInvite&&now-socket.data.lastCallInvite<8000)return ack&&ack({ok:false,error:"Please wait a few seconds before starting another call."});socket.data.lastCallInvite=now;
     const target=Number(data&&data.to);
     if(!Number.isSafeInteger(target)||target===socket.userId||!canChat(socket.userId,target))return ack&&ack({ok:false,error:"Video calls are only available between confirmed contacts."});
     if(!io.sockets.adapter.rooms.get("user:"+target)?.size)return ack&&ack({ok:false,error:"This person is offline and cannot receive a live video call."});

@@ -108,6 +108,7 @@ function renderChats(){
   });
 }
 async function selectChat(person){
+  clearVoicePreview();
   state.activeUser=person;$("#empty-state").classList.add("hidden");$("#chat-view").classList.remove("hidden");
   $("#active-name").textContent=person.display_name||person.username;$("#active-code").textContent=person.connection_code||"";$("#active-avatar").textContent=initials(person.display_name||person.username);$("#topbar-title").textContent=person.display_name||person.username;
   renderChats();await loadMessages();closeMobileSidebar();$("#message-input").focus();
@@ -294,6 +295,7 @@ function bindEvents(){
   $("#warning-back").addEventListener("click",()=>$("#code-warning-modal").classList.add("hidden"));
   $("#warning-yes").addEventListener("click",async()=>{$("#code-warning-modal").classList.add("hidden");await rotateCode();});
   $("#logout-button").addEventListener("click",async()=>{
+    if(state.call)endVideoCall();if(state.recorder&&state.recorder.state==="recording")state.recorder.stop();stopRecordingTracks();clearVoicePreview();
     try{await api("/api/auth/logout",{method:"POST",body:{}});}catch{}
     if(state.socket)state.socket.disconnect();state.user=null;state.activeUser=null;
     $("#app-screen").classList.add("hidden");$("#auth-screen").classList.remove("hidden");setAuthMode("login");toast("You have signed out.");
